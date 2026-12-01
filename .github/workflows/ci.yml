@@ -31,7 +31,7 @@ jobs:
           for mode in solo turn invite; do
             dir="$RUNNER_TEMP/demo-$mode"
             node scripts/create-app.mjs "demo-$mode" --mode "$mode" --out "$dir"
-            (cd "$dir" && npm install --no-audit --no-fund && npm run typecheck && npm test && npm run build && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/out-$mode")
+            (cd "$dir" && npx -y npm@11.6.2 install --no-audit --no-fund && npm run typecheck && npm test && npm run build && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/out-$mode")
             # the sprint demo: one self-contained page per day (solo and invite apps; turn apps have none)
             if [ "$mode" != turn ]; then (cd "$dir" && npm run snapshot && test -s dist/demo/page.html); fi
           done
