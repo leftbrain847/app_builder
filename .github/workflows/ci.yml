@@ -20,8 +20,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run typecheck
@@ -31,7 +31,7 @@ jobs:
           for mode in solo turn invite; do
             dir="$RUNNER_TEMP/demo-$mode"
             node scripts/create-app.mjs "demo-$mode" --mode "$mode" --out "$dir"
-            (cd "$dir" && npm install --no-audit --no-fund && npm run typecheck && npm test && npm run build && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/out-$mode")
+            (cd "$dir" && npx -y npm@11.6.2 install --no-audit --no-fund && npm run typecheck && npm test && npm run build && npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/out-$mode")
             # the sprint demo: one self-contained page per day (solo and invite apps; turn apps have none)
             if [ "$mode" != turn ]; then (cd "$dir" && npm run snapshot && test -s dist/demo/page.html); fi
           done
@@ -46,8 +46,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
       - name: Configured yet?
         id: gate
