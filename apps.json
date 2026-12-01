@@ -22,5 +22,9 @@
   {
     "id": "poker",
     "title": "Poker Coach"
+  },
+  {
+    "id": "world-builder",
+    "title": "World Builder"
   }
 ]
