@@ -26,7 +26,7 @@ const fail = (msg) => {
 if (!id || !ID.test(id)) fail(`give an id like "settlers" (lowercase letters, digits, hyphens; must match ${ID})`);
 if (!MODES.includes(mode)) fail(`--mode must be one of: ${MODES.join(', ')}`);
 // The title is written into JSON, TOML, HTML and YAML files: keep it to plain characters.
-if (!/^[\p{L}\p{N} .,:!?'()-]{1,60}$/u.test(title)) fail('the title may use letters, digits, spaces and . , : ! ? \' ( ) - (up to 60 characters)');
+if (title !== title.trim() || !/^[\p{L}\p{N} .,:!?'()-]{1,60}$/u.test(title)) fail('the title may use letters, digits, spaces and . , : ! ? \' ( ) - (up to 60 characters), with no leading or trailing space');
 if (exists(out) && readdirSync(out).some((n) => n !== '.git' && n !== 'README.md' && n !== '.gitignore')) fail(`${out} is not empty`);
 
 const p = platformConfig();
@@ -64,6 +64,7 @@ if (mode === 'turn') {
   const pkg = readJson(join(out, 'package.json'));
   delete pkg.scripts['build:demo'];
   delete pkg.scripts.snapshot;
+  delete pkg.scripts.live;
   writeJson(join(out, 'package.json'), pkg);
   const ts = readJson(join(out, 'tsconfig.json'));
   ts.include = ts.include.filter((p) => p !== 'demo');
