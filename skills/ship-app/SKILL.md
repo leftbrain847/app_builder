@@ -26,9 +26,9 @@ The pipeline's real instructions live in the `leftbrain847/app_builder` repo, no
     - **Play:** `npm run build:play` passes too
 4. **Report briefly.**
     - Lead with the artifact link (or the live URL `https://<host>/<id>/`).
-    - List the PRs J has to merge, in order, and when the public sprint site will show the day.
+    - List the PRs you merged and any held for J (with why), and when the public sprint site will show the day.
     - List what J still has to do by hand, such as adding the `CLOUDFLARE_API_TOKEN` repo secret (and `ALLOWED_EMAILS` for solo and turn apps if `requireEmailAllowlist` is on).
     - Include the depth table from `npm run depth`. If it warns "hypercasual", say so in the first lines: it's a warning, not a block.
     - Flag any *(verify)* item from the Status table that this work depended on.
 
-Follow each repo's "Working rules for agents": PRs only, never merge, a risk tier and a 60-second check on each PR. Never edit an app's `platform/` folder by hand, never weaken SPEC section 11's security rules, and never promote a Play release past the internal track.
+Follow each repo's "Working rules for agents": PRs only, merged by Claude once CI is green (high-risk PRs after an independent review), a risk tier and a 60-second check on each PR. Never edit an app's `platform/` folder by hand, never weaken SPEC section 11's security rules, and never promote a Play release past the internal track.
