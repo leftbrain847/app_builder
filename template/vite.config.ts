@@ -1,10 +1,13 @@
 import { defineConfig } from 'vite';
 import config from './app.config.json';
+import { buildStamp } from './scripts/build-stamp.mjs';
 
 // Friends build: served at /<id>/ on the shared hostname. Play build: bundled into the app, relative paths.
 const play = process.env.VITE_TARGET === 'play';
 
 export default defineConfig({
+  // Which commit this page was built from, read from git now (src/client/build_stamp.ts shows it).
+  define: { __BUILD_STAMP__: JSON.stringify(buildStamp()) },
   base: play ? './' : `/${config.id}/`,
   build: {
     outDir: play ? 'dist/play' : 'dist/friends',

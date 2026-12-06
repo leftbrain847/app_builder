@@ -8,5 +8,6 @@
   "accessAud": "",
   "requireEmailAllowlist": false,
   "playPackagePrefix": "com.example.apps",
-  "platformWorker": "app-platform"
+  "platformWorker": "app-platform",
+  "buildStamp": { "timeZone": "America/New_York", "label": "ET" }
 }

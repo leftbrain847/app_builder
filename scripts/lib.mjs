@@ -31,8 +31,23 @@ export function platformConfig() {
   // Real people's emails never go in this (public) repo: the allowlist is a Wrangler secret on each Worker.
   if (p.allowedEmails !== undefined && !(Array.isArray(p.allowedEmails) && p.allowedEmails.length === 0)) throw new Error('platform.config.json: remove allowedEmails. The list is a Worker secret now (SPEC.md, Operations): put the list in the ALLOWED_EMAILS GitHub secret instead');
   if (p.requireEmailAllowlist !== undefined && typeof p.requireEmailAllowlist !== 'boolean') throw new Error('platform.config.json: requireEmailAllowlist must be true or false');
+  if (p.buildStamp !== undefined) {
+    const z = p.buildStamp;
+    // The zone the build stamp's date and time are told in (template/scripts/build-stamp.mjs).
+    if (typeof z?.timeZone !== 'string' || !validTimeZone(z.timeZone)) throw new Error(`platform.config.json: buildStamp.timeZone must be an IANA zone like America/New_York, got ${JSON.stringify(z?.timeZone)}`);
+    if (typeof z.label !== 'string' || !/^[A-Za-z][A-Za-z0-9+-]{0,7}$/.test(z.label)) throw new Error(`platform.config.json: buildStamp.label must be a short zone name like ET, got ${JSON.stringify(z.label)}`);
+  }
   return p;
 }
+
+const validTimeZone = (zone) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** Which app_builder commit a sync came from. */
 export function platformVersion() {
@@ -224,6 +239,16 @@ export function fillPlaceholders(dir, values) {
   }
 }
 
+/** The template files sync copies into every app (generated there, never edited by hand). */
+export const SYNCED_FILES = [
+  '.github/workflows/app.yml',
+  'scripts/smoke.mjs',
+  'scripts/check-play-bundle.mjs',
+  'scripts/depth-check.mjs',
+  'scripts/build-stamp.mjs',
+  'scripts/build-stamp.d.mts',
+];
+
 /**
  * Copy the platform into an app: the host and SDK source, the spec, the shared
  * settings, a version stamp, the generated wrangler.toml and the shared CI and
@@ -256,7 +281,7 @@ export function syncInto(appDir) {
   );
   writeFileSync(join(appDir, 'wrangler.toml'), renderAppWrangler(app, p));
   const playId = `${p.playPackagePrefix}.${app.id.replace(/-/g, '_')}`;
-  for (const rel of ['.github/workflows/app.yml', 'scripts/smoke.mjs', 'scripts/check-play-bundle.mjs', 'scripts/depth-check.mjs']) {
+  for (const rel of SYNCED_FILES) {
     mkdirSync(dirname(join(appDir, rel)), { recursive: true });
     const text = readFileSync(join(ROOT, 'template', rel), 'utf8').split('__PLAY_APP_ID__').join(playId);
     writeFileSync(join(appDir, rel), text);
