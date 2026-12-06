@@ -7,6 +7,7 @@
 import { api, configureClient, type ScoresResponse } from '@app-builder/client-sdk';
 import config from '../../app.config.json';
 import { applySegment, DEFAULT_RULES, runOver, startRun, type Run } from '../app';
+import { showBuildStamp } from './build_stamp';
 import { el, render } from './ui';
 
 const ONLINE = import.meta.env.VITE_TARGET !== 'play';
@@ -67,3 +68,5 @@ async function draw(s: Session): Promise<void> {
 }
 
 void newSession().then(draw);
+
+showBuildStamp();

@@ -37,6 +37,7 @@ Read all of this before changing the platform or an app's platform-facing parts.
 | One Access login covering every `/<id>/` path | **Not yet verified live** *(verify with two apps before scaling)* |
 | Invite mode: turn rooms joined by link, no login (host key, signed room links, host approval, bots, turn timers, hidden info, profiles) | Built (lifted from Settlers' own host, where it ran its tests and e2e); unit-tested here. **Not yet deployed live** |
 | Template: solo, turn and invite samples, tests, builds | Built; CI generates all three and runs their checks |
+| Build stamp ("Build 653 · cda6af6 · Dec 6, 2026 1:41 PM ET" in every page's footer) | Built; words and git reading unit-tested here, CI builds it into all three template apps |
 | Sprint demo (`npm run build:demo`, `npm run snapshot`): the app as one self-contained page, no server | Built for solo and invite apps; CI builds both. Turn apps have none (rooms need Access) |
 | `create-app`, `sync`, `platform-config` scripts | Built; exercised by CI |
 | Depth gate (`depth.config.json`, `depth.json`, `npm run depth`), warn-only | Built; scoring unit-tested here (`scripts/test/depth.test.mjs`) |
@@ -79,7 +80,7 @@ test/app.test.ts     vitest
 worker/index.ts      registers the module with the host; nothing else
 platform/            GENERATED: host + SDK source, SPEC.md, platform.config.json, depth.config.json, VERSION.json
 wrangler.toml        GENERATED from app.config.json + platform.config.json
-.github/workflows/app.yml, scripts/smoke.mjs, scripts/check-play-bundle.mjs, scripts/depth-check.mjs   GENERATED
+.github/workflows/app.yml, scripts/smoke.mjs, scripts/check-play-bundle.mjs, scripts/depth-check.mjs, scripts/build-stamp.mjs (+ .d.mts)   GENERATED
 CLAUDE.md            this app's own decisions only
 ```
 
@@ -90,6 +91,7 @@ Apps depend on `@app-builder/host` and `@app-builder/client-sdk` through `file:p
 - **`platform.config.json`** holds what every app shares. None of it is secret: the Access team name and AUD tag appear in every login token. It never holds real people's emails, because this repo and every app repo may be public. The immediate-revocation list is the `ALLOWED_EMAILS` GitHub secret on this repo and each solo or turn app repo; the deploy job uploads it as the Worker secret of the same name (see Operations). With `requireEmailAllowlist: true`, a deploy without that secret fails and a Worker without it denies everyone.
 - **`app.config.json`** holds one app's settings. `host` overrides any `HostConfig` value for that app's Worker (for example, `emptyRoomTtlMs`: 5 minutes by default, 7 days for turn apps so a game survives overnight).
 - **`depth.config.json`** is the depth rubric every app is scored against: nine pillars, their weights, the pillars that mark a build as hypercasual when scored 0, and the ship bar. Sync copies it into each app as `platform/depth.config.json`. `enforce` is `warn` (J's choice, Nov 2026): the score is reported, nothing is blocked.
+- **Build stamp.** Every page shows which commit it was built from, small in a footer: "Build 653 · cda6af6 · Dec 6, 2026 1:41 PM ET" (the commit count is left out on a shallow checkout, as in CI; "Dev build" when there's no git). It tells an old cached page from a new one during testing. `scripts/build-stamp.mjs` (synced) reads git when Vite builds and both Vite configs hand it to the page as `__BUILD_STAMP__`; `buildWords` (`@app-builder/client-sdk/build-stamp`, synced) turns it into words; the template's `src/client/build_stamp.ts` (`showBuildStamp()`, called once by `main.ts`) puts it in the page as text. The app never reads a clock. The commit's date and time are told in `platform.config.json` → `buildStamp` (`timeZone`, an IANA zone, and its `label`; default `America/New_York`, `ET`).
 - **Rules** live in typed config objects in `src/app.ts` with documented defaults. No magic numbers in logic.
 
 ### 4. Friends target (Cloudflare)
@@ -242,6 +244,7 @@ A new app is normally one day of J's sprint. **The day ships when its demo page 
 1. Change app_builder. Its CI must stay green; that includes the generated demo apps.
 2. For each app that should take the change: `node scripts/sync-platform.mjs <app path>`, run the app's tests, and commit with a message naming the new `platform/VERSION.json` commit.
 3. Never edit an app's `platform/` by hand.
+4. Template-only changes (the wiring in `vite.config.ts`, `demo/vite.config.ts`, `src/client/`) don't arrive by sync. When an app should take one, port it into the app by hand in the same PR as the sync. For the build stamp: add the `define` from `template/vite.config.ts` and `template/demo/vite.config.ts`, copy `template/src/client/build_stamp.ts`, call `showBuildStamp()` from `main.ts`, and add the `.build-stamp` rule from `template/src/client/styles.css`.
 
 ### 10. Operations
 

@@ -57,3 +57,11 @@ button:focus-visible {
   font-size: 0.9em;
   overflow-wrap: anywhere;
 }
+/* The build stamp (src/client/build_stamp.ts): small, out of the way, always there. */
+.build-stamp {
+  padding: 8px 16px max(12px, env(safe-area-inset-bottom));
+  color: var(--muted);
+  font-size: 0.7em;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

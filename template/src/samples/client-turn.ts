@@ -6,6 +6,7 @@
 import { api, configureClient, RoomConnection } from '@app-builder/client-sdk';
 import config from '../../app.config.json';
 import type { Input, View } from '../app';
+import { showBuildStamp } from './build_stamp';
 import { el, render } from './ui';
 
 configureClient({ basePath: `/${config.id}` });
@@ -71,3 +72,5 @@ async function start(): Promise<void> {
 const fromLink = new URLSearchParams(location.search).get('room');
 if (fromLink && /^[0-9a-f-]{36}$/.test(fromLink)) join(fromLink);
 else draw(null, null);
+
+showBuildStamp();

@@ -7,6 +7,7 @@
  */
 import { WsTransport, type RoomInfo, type Snapshot, type WsOptions } from '@app-builder/client-sdk/turn';
 import config from '../../app.config.json';
+import { showBuildStamp } from './build_stamp';
 import { el, render } from './ui';
 
 const base = `/${config.id}`;
@@ -128,3 +129,5 @@ function route(): void {
 
 // The sprint demo (`npm run build:demo`) starts its own in-page room instead of routing by URL.
 if (import.meta.env.MODE !== 'demo') route();
+
+showBuildStamp();
