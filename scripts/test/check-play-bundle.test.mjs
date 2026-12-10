@@ -28,3 +28,7 @@ test('a URL split across a string join fails, even for a listed one', () => {
 test('an unlisted URL next to a listed one still fails', () => {
   assert.equal(run('"http://www.w3.org/2000/svg"; "http://tracker.example/p"').status, 1);
 });
+test('uppercase schemes are matched too', () => assert.equal(run('const u = "HTTPS://example.com/x";').status, 1));
+test('a listed URL extended by a string join fails', () => {
+  assert.equal(run('img.src = "http://www.w3.org/2000/svg" + "/../x";').status, 1);
+});

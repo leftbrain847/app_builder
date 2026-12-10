@@ -5,7 +5,8 @@
 // Two layers:
 //  1. Network APIs, as plain substrings (a tripwire, not a proof): keep the client free of these words.
 //  2. URLs: every http(s) URL in the bundle must be listed in INERT_URLS with a reason. Anything unlisted fails,
-//     and so does a URL split across a string join ("http:" + "//..."), since that only exists to dodge this check.
+//     and so does a URL split across, or extended by, a string join ("http:" + "//...", listed + "/x"), since those
+//     only exist to build a different URL at runtime. Matching ignores case.
 // INERT_URLS is part of the check: changing it is a high-risk PR that needs J's OK (see CLAUDE.md, "Checks are
 // never gamed"). Never edit the bundle, or the source, to make a URL stop matching.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -19,8 +20,10 @@ const INERT_URLS = {
   'http://www.w3.org/2000/svg': 'SVG namespace identifier passed to createElementNS; never requested.',
   'https://jcgt.org/published/0007/04/01/': 'Paper citation inside a three.js shader comment; never requested.',
 };
-const URL_RE = /https?:\/\/[^\s"'`)<>\\]*/g;
-const SPLIT_RE = /["'`]https?:["'`]\s*\+/;
+const URL_RE = /https?:\/\/[^\s"'`)<>\\]*/gi;
+/** A URL string joined to more text ("http:" + "//...", or a listed URL + "/more"): only exists to build a URL at runtime. */
+const SPLIT_RE = /["'`]https?:["'`]\s*\+/i;
+const JOINED_RE = /https?:\/\/[^\s"'`]*["'`]\s*\+/i;
 
 const files = [];
 const walk = (d) => {
@@ -37,6 +40,7 @@ for (const f of files) {
   const text = readFileSync(f, 'utf8');
   for (const needle of FORBIDDEN) if (text.includes(needle)) hits.push(`${f}: contains "${needle}"`);
   if (SPLIT_RE.test(text)) hits.push(`${f}: contains a URL split across a string join`);
+  if (JOINED_RE.test(text)) hits.push(`${f}: contains a URL joined to more text at runtime`);
   for (const url of new Set(text.match(URL_RE) ?? [])) if (!(url in INERT_URLS)) hits.push(`${f}: unlisted URL "${url}"`);
 }
 if (hits.length) {
