@@ -60,4 +60,4 @@ An app built on app_builder. The platform rules live in `platform/SPEC.md`: read
 
 ## App-specific notes
 
-(Add this app's own decisions here as they're made.)
+Keep this file under 15 KB: every session loads it in full, and every session that edits it risks a merge conflict. Only a short north star and pointers go here. Record each decision in `docs/decisions/<topic>.md` (one file per topic) and add one line to `docs/decisions/README.md`. Never add decisions, logs or measurements to this file.
