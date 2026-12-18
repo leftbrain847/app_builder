@@ -55,10 +55,11 @@ Read all of this before changing the platform or an app's platform-facing parts.
 packages/host/            Worker library + the platform Worker (src/platform.ts, wrangler.platform.toml)
 packages/client-sdk/      browser side: API calls, room socket with reconnect, interpolation
 template/                 what create-app copies; samples/ holds one rules file, client and test per mode
+template-ci/              opt-in CI job fragments (long-fingerprint.yml); sync renders them into an app's app.yml, create-app does not copy them
 scripts/create-app.mjs    new app from the template
 scripts/sync-platform.mjs refresh an app's platform/ copy
 scripts/platform-config.mjs  regenerate the platform Worker's wrangler config
-scripts/lib.mjs           shared by the three scripts (renders every wrangler.toml)
+scripts/lib.mjs           shared by the three scripts (renders every wrangler.toml and each app's app.yml)
 depth.config.json         the depth rubric every app is scored against
 platform.config.json      account-wide settings: hostname, zone, account id, Access team and AUD, whether the email allowlist is required
 apps.json                 the apps the index page lists
@@ -206,6 +207,7 @@ The platform Worker owns `/`, `/index.html` and `/api/platform/*`. More specific
     - The smoke test also runs if the deploy step failed partway, since wrangler may already have published.
     - If the smoke test fails: `wrangler rollback -y`.
 3. **`android`**, on a `v*` tag when Play is on: build, sign, upload to the internal track.
+4. **`long-fingerprint`**, optional: only for apps that set `ci.longFingerprint` in `app.config.json` (section 3). Runs the app's long golden-fingerprint test file with `LONG=1`, separate from `test` so that stays fast.
 
 **Secrets, set per app repo:**
 - Always: `CLOUDFLARE_API_TOKEN`, with the narrowest Workers permissions Cloudflare offers *(verify; tokens may not scope to one Worker)*.

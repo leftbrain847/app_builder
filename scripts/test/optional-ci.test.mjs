@@ -1,9 +1,10 @@
 // Opt-in CI jobs in a synced app.yml (app.config.json "ci"): rendering, validation, and pin drift against the template.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { platformConfig, renderAppWorkflow, ROOT } from '../lib.mjs';
+import { platformConfig, renderAppWorkflow, ROOT, syncInto } from '../lib.mjs';
 
 const MARKER = /^ {2}# __OPTIONAL_CI_JOBS__.*\n/m;
 const template = readFileSync(join(ROOT, 'template/.github/workflows/app.yml'), 'utf8');
@@ -27,7 +28,9 @@ test('enabled:false (and empty ci) render like no ci', () => {
   assert.equal(renderAppWorkflow({ id: 'a', ci: { longFingerprint: { enabled: false, testFile: 'x.test.ts' } } }, p), base);
 });
 
-test('football_game config with the flag renders byte-equal to its committed app.yml', () => {
+// The fixture is football_game's app.yml as of its main 21351b1. Its job is to prove the render reproduces that
+// repo's file, so when the template changes, re-take it from football_game (after its sync); never regenerate it from the render.
+test("football_game config with the flag renders byte-equal to football_game's committed app.yml (fixture)", () => {
   const want = readFileSync(join(ROOT, 'scripts/test/fixtures/football_game.app.yml'), 'utf8');
   assert.equal(renderAppWorkflow(flag('test/league/fingerprint.test.ts'), p), want);
 });
@@ -37,6 +40,8 @@ test('bad ci blocks are rejected before anything is rendered', () => {
     assert.throws(() => renderAppWorkflow(flag(f), p), /testFile/, JSON.stringify(f));
   }
   assert.throws(() => renderAppWorkflow(flag(42), p), /testFile/);
+  // testFile is checked whenever present, even when the job is off (it is only required when enabled)
+  assert.throws(() => renderAppWorkflow({ id: 'a', ci: { longFingerprint: { enabled: false, testFile: '../x.test.ts' } } }, p), /testFile/);
   assert.throws(() => renderAppWorkflow(flag('x.test.ts', { extra: 1 }), p), /unknown key "extra"/);
   assert.throws(() => renderAppWorkflow({ id: 'a', ci: { longFingerprint: { enabled: 'yes', testFile: 'x.test.ts' } } }, p), /enabled must be true or false/);
   assert.throws(() => renderAppWorkflow({ id: 'a', ci: { longFingerprint: { enabled: true } } }, p), /testFile is required/);
@@ -53,7 +58,7 @@ test('the template has exactly one marker line, and it is a YAML comment', () =>
   assert.match(template, MARKER);
 });
 
-test('the fragment pins the same action versions as the template (a Dependabot bump must hit both)', () => {
+test('the fragment pins the same action versions as the template (template pins are bumped by hand or a sweep; this keeps the fragment in step)', () => {
   const uses = (text) => [...text.matchAll(/uses:\s*(\S+@[0-9a-f]{40}\s*#\s*\S+)/g)].map((m) => m[1].replace(/\s+/g, ' '));
   const pins = new Map(uses(template).map((u) => [u.split('@')[0], u]));
   const fragUses = uses(fragment);
@@ -63,5 +68,19 @@ test('the fragment pins the same action versions as the template (a Dependabot b
     const action = u.split('@')[0];
     assert.ok(pins.has(action), `${action} is pinned in the template`);
     assert.equal(u, pins.get(action), `${action} pin differs between template-ci/long-fingerprint.yml and the template app.yml`);
+  }
+});
+
+test('syncInto with a bad ci block throws before it deletes or writes anything', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-bad-ci-'));
+  try {
+    writeFileSync(join(dir, 'app.config.json'), JSON.stringify({ id: 'bad-ci', ci: { longFingerprint: { enabled: true, testFile: '../x.test.ts' } } }));
+    mkdirSync(join(dir, 'platform'));
+    writeFileSync(join(dir, 'platform', 'sentinel.txt'), 'keep');
+    assert.throws(() => syncInto(dir), /testFile/);
+    assert.equal(readFileSync(join(dir, 'platform', 'sentinel.txt'), 'utf8'), 'keep');
+    assert.ok(!existsSync(join(dir, 'wrangler.toml')) && !existsSync(join(dir, '.github')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
