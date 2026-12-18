@@ -37,6 +37,7 @@ jobs:
         run: |
           if node -e "process.exit(require('./app.config.json').targets.play.enabled ? 0 : 1)"; then npm run build:play; else echo "Play target off"; fi
 
+  # __OPTIONAL_CI_JOBS__ sync fills in opt-in jobs from app.config.json "ci" (SPEC.md section 3)
   deploy-friends:
     needs: test
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

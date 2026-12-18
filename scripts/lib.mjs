@@ -249,6 +249,75 @@ export const SYNCED_FILES = [
   'scripts/build-stamp.d.mts',
 ];
 
+const APP_WORKFLOW = '.github/workflows/app.yml';
+const OPTIONAL_JOBS_MARKER = '  # __OPTIONAL_CI_JOBS__';
+const TEST_FILE = /^[A-Za-z0-9_./-]+\.test\.(ts|mts|js|mjs)$/;
+
+const checkKeys = (obj, allowed, where) => {
+  for (const k of Object.keys(obj)) if (!allowed.includes(k)) throw new Error(`app.config.json: unknown key ${JSON.stringify(k)} in ${where} (allowed: ${allowed.join(', ')})`);
+};
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Opt-in CI jobs for an app's generated app.yml. Each entry is keyed by its name under `ci` in app.config.json:
+ *   fragment: file in template-ci/ holding the job's YAML (indented as under `jobs:`)
+ *   validate: checks that app's block strictly and returns { enabled, values }; values fill the fragment's `__KEY__` placeholders.
+ * To add another optional job: add an entry here, a fragment, and a test. Nothing else changes.
+ */
+export const OPTIONAL_JOBS = {
+  longFingerprint: {
+    fragment: 'long-fingerprint.yml',
+    validate(cfg) {
+      const where = 'ci.longFingerprint';
+      if (!isPlainObject(cfg)) throw new Error(`app.config.json: ${where} must be an object`);
+      checkKeys(cfg, ['enabled', 'testFile'], where);
+      if (typeof cfg.enabled !== 'boolean') throw new Error(`app.config.json: ${where}.enabled must be true or false`);
+      if (!cfg.enabled) return { enabled: false, values: {} };
+      const f = cfg.testFile;
+      // The path is written into YAML and a shell line, so it is held to a plain relative test-file path.
+      if (typeof f !== 'string' || !TEST_FILE.test(f) || f.startsWith('/') || f.startsWith('-') || f.split('/').includes('..')) {
+        throw new Error(`app.config.json: ${where}.testFile is required when enabled and must be a relative path like test/league/fingerprint.test.ts (letters, digits, _ . / - only; no "..")`);
+      }
+      return { enabled: true, values: { TEST_FILE: f } };
+    },
+  },
+};
+
+/** The enabled optional jobs for an app: validates the whole `ci` block (throws on anything unknown or malformed). */
+function optionalJobs(app) {
+  if (app.ci === undefined) return [];
+  if (!isPlainObject(app.ci)) throw new Error('app.config.json: ci must be an object');
+  checkKeys(app.ci, Object.keys(OPTIONAL_JOBS), 'ci');
+  const jobs = [];
+  for (const [key, job] of Object.entries(OPTIONAL_JOBS)) {
+    if (app.ci[key] === undefined) continue;
+    const { enabled, values } = job.validate(app.ci[key]);
+    if (enabled) jobs.push({ job, values });
+  }
+  return jobs;
+}
+
+/**
+ * The app's .github/workflows/app.yml: the template with __PLAY_APP_ID__ filled and the opt-in jobs from
+ * app.config.json "ci" put where the template's marker line is. An app with no opt-ins gets the template as is, minus the marker.
+ */
+export function renderAppWorkflow(app, p) {
+  const playId = `${p.playPackagePrefix}.${app.id.replace(/-/g, '_')}`;
+  const tpl = readFileSync(join(ROOT, 'template', APP_WORKFLOW), 'utf8');
+  const lines = tpl.split('\n').flatMap((l, i) => (l.startsWith(OPTIONAL_JOBS_MARKER) ? [i] : []));
+  if (lines.length !== 1) throw new Error(`template ${APP_WORKFLOW} must contain the ${OPTIONAL_JOBS_MARKER} marker line exactly once, found ${lines.length}`);
+  const jobsText = optionalJobs(app)
+    .map(({ job, values }) => {
+      let t = readFileSync(join(ROOT, 'template-ci', job.fragment), 'utf8');
+      for (const [k, v] of Object.entries(values)) t = t.split(`__${k}__`).join(v);
+      return `${t}\n`;
+    })
+    .join('');
+  const out = tpl.split('\n');
+  out[lines[0]] = jobsText === '' ? null : jobsText.replace(/\n$/, '');
+  return out.filter((l) => l !== null).join('\n').split('__PLAY_APP_ID__').join(playId);
+}
+
 /**
  * Copy the platform into an app: the host and SDK source, the spec, the shared
  * settings, a version stamp, the generated wrangler.toml and the shared CI and
@@ -258,6 +327,8 @@ export function syncInto(appDir) {
   const app = readJson(join(appDir, 'app.config.json'));
   if (!ID.test(app.id)) throw new Error(`app.config.json id must match ${ID}`);
   const p = platformConfig();
+  // Rendered (and so validated) before anything is deleted or written: a bad "ci" block must not leave a half-synced app.
+  const appWorkflow = renderAppWorkflow(app, p);
   const dest = join(appDir, 'platform');
   rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
@@ -283,7 +354,7 @@ export function syncInto(appDir) {
   const playId = `${p.playPackagePrefix}.${app.id.replace(/-/g, '_')}`;
   for (const rel of SYNCED_FILES) {
     mkdirSync(dirname(join(appDir, rel)), { recursive: true });
-    const text = readFileSync(join(ROOT, 'template', rel), 'utf8').split('__PLAY_APP_ID__').join(playId);
+    const text = rel === APP_WORKFLOW ? appWorkflow : readFileSync(join(ROOT, 'template', rel), 'utf8').split('__PLAY_APP_ID__').join(playId);
     writeFileSync(join(appDir, rel), text);
   }
   return { app, playId, version: platformVersion() };
