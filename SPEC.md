@@ -55,10 +55,11 @@ Read all of this before changing the platform or an app's platform-facing parts.
 packages/host/            Worker library + the platform Worker (src/platform.ts, wrangler.platform.toml)
 packages/client-sdk/      browser side: API calls, room socket with reconnect, interpolation
 template/                 what create-app copies; samples/ holds one rules file, client and test per mode
+template-ci/              opt-in CI job fragments (long-fingerprint.yml); sync renders them into an app's app.yml, create-app does not copy them
 scripts/create-app.mjs    new app from the template
 scripts/sync-platform.mjs refresh an app's platform/ copy
 scripts/platform-config.mjs  regenerate the platform Worker's wrangler config
-scripts/lib.mjs           shared by the three scripts (renders every wrangler.toml)
+scripts/lib.mjs           shared by the three scripts (renders every wrangler.toml and each app's app.yml)
 depth.config.json         the depth rubric every app is scored against
 platform.config.json      account-wide settings: hostname, zone, account id, Access team and AUD, whether the email allowlist is required
 apps.json                 the apps the index page lists
@@ -90,6 +91,7 @@ Apps depend on `@app-builder/host` and `@app-builder/client-sdk` through `file:p
 
 - **`platform.config.json`** holds what every app shares. None of it is secret: the Access team name and AUD tag appear in every login token. It never holds real people's emails, because this repo and every app repo may be public. The immediate-revocation list is the `ALLOWED_EMAILS` GitHub secret on this repo and each solo or turn app repo; the deploy job uploads it as the Worker secret of the same name (see Operations). With `requireEmailAllowlist: true`, a deploy without that secret fails and a Worker without it denies everyone.
 - **`app.config.json`** holds one app's settings. `host` overrides any `HostConfig` value for that app's Worker (for example, `emptyRoomTtlMs`: 5 minutes by default, 7 days for turn apps so a game survives overnight).
+  - `ci.longFingerprint` (`{ "enabled": true, "testFile": "test/league/fingerprint.test.ts" }`) opts an app into a separate `long-fingerprint` CI job that runs that test file with `LONG=1`. Sync renders it into the app's `app.yml` from `template-ci/long-fingerprint.yml` at the marker line in the template (apps without it get the plain template); `testFile` must be a plain relative `*.test.ts|mts|js|mjs` path, and unknown keys under `ci` are errors. Sync never writes `app.config.json`.
 - **`depth.config.json`** is the depth rubric every app is scored against: nine pillars, their weights, the pillars that mark a build as hypercasual when scored 0, and the ship bar. Sync copies it into each app as `platform/depth.config.json`. `enforce` is `warn` (J's choice, Nov 2026): the score is reported, nothing is blocked.
 - **Build stamp.** Every page shows which commit it was built from, small in a footer: "Build 653 · cda6af6 · Dec 6, 2026 1:41 PM ET" (the commit count is left out on a shallow checkout, as in CI; "Dev build" when there's no git). It tells an old cached page from a new one during testing. `scripts/build-stamp.mjs` (synced) reads git when Vite builds and both Vite configs hand it to the page as `__BUILD_STAMP__`; `buildWords` (`@app-builder/client-sdk/build-stamp`, synced) turns it into words; the template's `src/client/build_stamp.ts` (`showBuildStamp()`, called once by `main.ts`) puts it in the page as text. The app never reads a clock. The commit's date and time are told in `platform.config.json` → `buildStamp` (`timeZone`, an IANA zone, and its `label`; default `America/New_York`, `ET`).
 - **Rules** live in typed config objects in `src/app.ts` with documented defaults. No magic numbers in logic.
@@ -205,6 +207,7 @@ The platform Worker owns `/`, `/index.html` and `/api/platform/*`. More specific
     - The smoke test also runs if the deploy step failed partway, since wrangler may already have published.
     - If the smoke test fails: `wrangler rollback -y`.
 3. **`android`**, on a `v*` tag when Play is on: build, sign, upload to the internal track.
+4. **`long-fingerprint`**, optional: only for apps that set `ci.longFingerprint` in `app.config.json` (section 3). Runs the app's long golden-fingerprint test file with `LONG=1`, separate from `test` so that stays fast.
 
 **Secrets, set per app repo:**
 - Always: `CLOUDFLARE_API_TOKEN`, with the narrowest Workers permissions Cloudflare offers *(verify; tokens may not scope to one Worker)*.
