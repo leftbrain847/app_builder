@@ -20,7 +20,8 @@ permissions:
 
 concurrency:
   group: app-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer push to a PR replaces the run it makes out of date. Never on main or a tag: a deploy is not cut off half way.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
