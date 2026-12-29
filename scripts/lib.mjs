@@ -264,6 +264,7 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
 /**
  * Opt-in CI jobs for an app's generated app.yml. Each entry is keyed by its name under `ci` in app.config.json:
  *   fragment: file in template-ci/ holding the job's YAML (indented as under `jobs:`)
+ *   adjust (optional): changes the rest of the rendered workflow the job needs changed; throws when the template no longer has what it changes.
  *   validate: checks that app's block strictly and returns { enabled, values }; values fill the fragment's `__KEY__` placeholders.
  * To add another optional job: add an entry here, a fragment, and a test. Nothing else changes.
  */
@@ -282,6 +283,29 @@ export const OPTIONAL_JOBS = {
         throw new Error(`app.config.json: ${where}.testFile is required when enabled and must be a relative path like test/league/fingerprint.test.ts (letters, digits, _ . / - only; no "..")`);
       }
       return cfg.enabled ? { enabled: true, values: { TEST_FILE: f } } : { enabled: false, values: {} };
+    },
+  },
+  testShards: {
+    fragment: 'test-shards.yml',
+    validate(cfg) {
+      const where = 'ci.testShards';
+      if (!isPlainObject(cfg)) throw new Error(`app.config.json: ${where} must be an object`);
+      checkKeys(cfg, ['enabled', 'count'], where);
+      if (typeof cfg.enabled !== 'boolean') throw new Error(`app.config.json: ${where}.enabled must be true or false`);
+      const n = cfg.count;
+      if (!cfg.enabled && n === undefined) return { enabled: false, values: {} };
+      // 16 leaves room under the 20 jobs a free plan runs at once.
+      if (!Number.isInteger(n) || n < 2 || n > 16) throw new Error(`app.config.json: ${where}.count is required when enabled and must be a whole number from 2 to 16`);
+      return cfg.enabled ? { enabled: true, values: { COUNT: String(n), SHARDS: Array.from({ length: n }, (_, i) => i + 1).join(', ') } } : { enabled: false, values: {} };
+    },
+    // The shards run the suite in place of the test job, and whatever waited for that job waits for both.
+    adjust(text) {
+      const swap = (t, from, to, times) => {
+        const found = t.split(from).length - 1;
+        if (found !== times) throw new Error(`template ${APP_WORKFLOW}: expected ${JSON.stringify(from)} ${times} time(s), found ${found}`);
+        return t.split(from).join(to);
+      };
+      return swap(swap(text, '      - run: npm test\n', '', 1), '    needs: test\n', '    needs: [test, test-shards]\n', 2);
     },
   },
 };
@@ -318,7 +342,7 @@ export function renderAppWorkflow(app, p) {
     .join('');
   const out = tpl.split('\n');
   out[lines[0]] = jobsText === '' ? null : jobsText.replace(/\n$/, '');
-  return out.filter((l) => l !== null).join('\n');
+  return optionalJobs(app).reduce((text, { job }) => (job.adjust ? job.adjust(text) : text), out.filter((l) => l !== null).join('\n'));
 }
 
 /**

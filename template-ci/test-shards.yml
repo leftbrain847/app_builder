@@ -1,0 +1,14 @@
+  test-shards:
+    # The app's whole test suite, split over __COUNT__ runners (app.config.json "ci.testShards"); every test file runs in
+    # exactly one of them. The test job keeps the type check and the builds; deploys wait for both.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [__SHARDS__]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test -- --shard=${{ matrix.shard }}/__COUNT__

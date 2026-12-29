@@ -28,11 +28,12 @@ test('enabled:false (and empty ci) render like no ci', () => {
   assert.equal(renderAppWorkflow({ id: 'a', ci: { longFingerprint: { enabled: false, testFile: 'x.test.ts' } } }, p), base);
 });
 
-// The fixture is football_game's app.yml as of its main 21351b1. Its job is to prove the render reproduces that
+// The fixture is football_game's app.yml as of its sync for testShards (2026-12-28). Its job is to prove the render reproduces that
 // repo's file, so when the template changes, re-take it from football_game (after its sync); never regenerate it from the render.
 test("football_game config with the flag renders byte-equal to football_game's committed app.yml (fixture)", () => {
   const want = readFileSync(join(ROOT, 'scripts/test/fixtures/football_game.app.yml'), 'utf8');
-  assert.equal(renderAppWorkflow(flag('test/league/fingerprint.test.ts'), p), want);
+  const cfg = { id: 'football-game', ci: { ...flag('test/league/fingerprint.test.ts').ci, testShards: { enabled: true, count: 12 } } };
+  assert.equal(renderAppWorkflow(cfg, p), want);
 });
 
 test('bad ci blocks are rejected before anything is rendered', () => {
@@ -83,4 +84,38 @@ test('syncInto with a bad ci block throws before it deletes or writes anything',
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const shards = (count, extra = {}) => ({ id: 'big-app', ci: { testShards: { enabled: true, count, ...extra } } });
+
+test('testShards: the suite runs in the shards only, every shard once, and deploys wait for both jobs', () => {
+  const base = renderAppWorkflow({ id: 'big-app' }, p), got = renderAppWorkflow(shards(3), p);
+  assert.ok(got.includes('        shard: [1, 2, 3]\n'));
+  assert.ok(got.includes('      - run: npm test -- --shard=${{ matrix.shard }}/3\n'));
+  assert.equal(got.split('npm test').length - 1, 1, 'npm test appears once, in the shards');
+  assert.ok(!got.includes('needs: test\n'));
+  assert.equal(got.split('needs: [test, test-shards]').length - 1, base.split('needs: test\n').length - 1);
+  assert.ok(!/__[A-Z_]+__/.test(got));
+  for (const s of ['npm run typecheck', 'npm run build\n', 'build:play']) assert.ok(got.includes(s), s);
+  // Beside the long fingerprint, both jobs are there.
+  const both = renderAppWorkflow({ id: 'big-app', ci: { ...flag('x.test.ts').ci, ...shards(3).ci } }, p);
+  assert.ok(both.includes('  long-fingerprint:') && both.includes('  test-shards:'));
+  assert.equal(renderAppWorkflow({ id: 'big-app', ci: { testShards: { enabled: false } } }, p), base);
+});
+
+test('testShards: a bad block is rejected', () => {
+  for (const n of [undefined, 0, 1, 17, 2.5, '4', null]) assert.throws(() => renderAppWorkflow(shards(n), p), /count/, JSON.stringify(n));
+  assert.throws(() => renderAppWorkflow(shards(4, { extra: 1 }), p), /unknown key "extra"/);
+  assert.throws(() => renderAppWorkflow({ id: 'a', ci: { testShards: { count: 4 } } }, p), /enabled/);
+});
+
+test('only a pull request run is cancelled by a newer one, never a deploy', () => {
+  assert.match(template, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+});
+
+test('the shards fragment pins the same action versions as the template', () => {
+  const uses = (text) => [...text.matchAll(/uses:\s*(\S+@[0-9a-f]{40}\s*#\s*\S+)/g)].map((m) => m[1].replace(/\s+/g, ' '));
+  const have = new Set(uses(template)), frag = readFileSync(join(ROOT, 'template-ci/test-shards.yml'), 'utf8');
+  assert.equal(uses(frag).length, [...frag.matchAll(/uses:/g)].length);
+  for (const u of uses(frag)) assert.ok(have.has(u), u);
 });
