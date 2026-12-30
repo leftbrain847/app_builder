@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { platformConfig, renderAppWorkflow, ROOT, syncInto } from '../lib.mjs';
@@ -109,13 +110,56 @@ test('testShards: a bad block is rejected', () => {
   assert.throws(() => renderAppWorkflow({ id: 'a', ci: { testShards: { count: 4 } } }, p), /enabled/);
 });
 
+test('testShards.plan: a first job says how many shards start, and nothing else of the workflow changes', () => {
+  const got = renderAppWorkflow(shards(12, { plan: 'tools/plan.mjs' }), p), plain = renderAppWorkflow(shards(12), p);
+  assert.ok(got.includes('count=$(node tools/plan.mjs 12)\n'));
+  assert.ok(got.includes('    needs: plan-shards\n'));
+  assert.ok(got.includes('        shard: ${{ fromJSON(needs.plan-shards.outputs.shards) }}\n'));
+  assert.ok(got.includes('      - run: npm test -- --shard=${{ matrix.shard }}/${{ needs.plan-shards.outputs.count }}\n'));
+  assert.equal(got.split('npm test').length - 1, 1, 'npm test appears once, in the shards');
+  assert.equal(got.split('needs: [test, test-shards]').length, plain.split('needs: [test, test-shards]').length, 'deploys still wait for the shards');
+  assert.ok(!/__[A-Z_]+__/.test(got));
+  // Outside the two jobs it is the plain sharded workflow.
+  const cut = (t, from) => t.slice(0, t.indexOf(from)) + t.slice(t.indexOf('\n  deploy-friends:'));
+  assert.equal(cut(got, '  plan-shards:'), cut(plain, '  test-shards:'));
+});
+
+test('testShards.plan: only a plain relative .mjs path', () => {
+  for (const plan of ['../p.mjs', 'a/../p.mjs', '/p.mjs', '-p.mjs', './p.mjs', 'p.js', 'p.mjs; rm -rf /', 'p.mjs 1', '$(x).mjs', 'p.mjs\nrun: evil', '', 4, null]) {
+    assert.throws(() => renderAppWorkflow(shards(4, { plan }), p), /plan must be/, JSON.stringify(plan));
+    assert.throws(() => renderAppWorkflow({ id: 'a', ci: { testShards: { enabled: false, plan } } }, p), /plan must be/, JSON.stringify(plan));
+  }
+});
+
+test('the plan step takes only a whole number from 1 to the count', () => {
+  const text = renderAppWorkflow(shards(12, { plan: 'tools/plan.mjs' }), p);
+  const step = text.split('      - id: plan\n        run: |\n')[1].split('\n\n')[0].replace(/^ {10}/gm, '');
+  const dir = mkdtempSync(join(tmpdir(), 'plan-'));
+  try {
+    const run = (prints, exit = 0) => {
+      const out = join(dir, 'out');
+      writeFileSync(out, '');
+      const r = spawnSync('bash', ['-eo', 'pipefail', '-c', `node() { printf '%s' "$PRINTS"; return ${exit}; }\n${step}`], { env: { ...process.env, GITHUB_OUTPUT: out, PRINTS: prints }, encoding: 'utf8' });
+      return { ok: r.status === 0, out: readFileSync(out, 'utf8') };
+    };
+    assert.deepEqual(run('1'), { ok: true, out: 'count=1\nshards=[1]\n' });
+    assert.deepEqual(run('12'), { ok: true, out: 'count=12\nshards=[1,2,3,4,5,6,7,8,9,10,11,12]\n' });
+    for (const bad of ['', '0', '13', '-1', '2.5', 'two', '3\n4', '08']) assert.deepEqual(run(bad), { ok: false, out: '' }, JSON.stringify(bad));
+    assert.deepEqual(run('3', 1), { ok: false, out: '' }, 'a plan that fails stops the run');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('only a pull request run is cancelled by a newer one, never a deploy', () => {
   assert.match(template, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
 });
 
 test('the shards fragment pins the same action versions as the template', () => {
   const uses = (text) => [...text.matchAll(/uses:\s*(\S+@[0-9a-f]{40}\s*#\s*\S+)/g)].map((m) => m[1].replace(/\s+/g, ' '));
-  const have = new Set(uses(template)), frag = readFileSync(join(ROOT, 'template-ci/test-shards.yml'), 'utf8');
-  assert.equal(uses(frag).length, [...frag.matchAll(/uses:/g)].length);
-  for (const u of uses(frag)) assert.ok(have.has(u), u);
+  const have = new Set(uses(template)), files = ['test-shards.yml', 'test-shards-planned.yml'];
+  for (const frag of files.map((f) => readFileSync(join(ROOT, 'template-ci', f), 'utf8'))) {
+    assert.equal(uses(frag).length, [...frag.matchAll(/uses:/g)].length);
+    for (const u of uses(frag)) assert.ok(have.has(u), u);
+  }
 });

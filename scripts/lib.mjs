@@ -254,6 +254,7 @@ export const playAppId = (app, p) => `${p.playPackagePrefix}.${app.id.replace(/-
 
 const APP_WORKFLOW = '.github/workflows/app.yml';
 const OPTIONAL_JOBS_MARKER = '  # __OPTIONAL_CI_JOBS__';
+const PLAN_FILE = /^[A-Za-z0-9_][A-Za-z0-9_./-]*\.mjs$/;
 const TEST_FILE = /^[A-Za-z0-9_./-]+\.test\.(ts|mts|js|mjs)$/;
 
 const checkKeys = (obj, allowed, where) => {
@@ -266,6 +267,7 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
  *   fragment: file in template-ci/ holding the job's YAML (indented as under `jobs:`)
  *   adjust (optional): changes the rest of the rendered workflow the job needs changed; throws when the template no longer has what it changes.
  *   validate: checks that app's block strictly and returns { enabled, values }; values fill the fragment's `__KEY__` placeholders.
+ *     It may return `fragment` too, to use another file than the entry's own.
  * To add another optional job: add an entry here, a fragment, and a test. Nothing else changes.
  */
 export const OPTIONAL_JOBS = {
@@ -290,12 +292,17 @@ export const OPTIONAL_JOBS = {
     validate(cfg) {
       const where = 'ci.testShards';
       if (!isPlainObject(cfg)) throw new Error(`app.config.json: ${where} must be an object`);
-      checkKeys(cfg, ['enabled', 'count'], where);
+      checkKeys(cfg, ['enabled', 'count', 'plan'], where);
       if (typeof cfg.enabled !== 'boolean') throw new Error(`app.config.json: ${where}.enabled must be true or false`);
-      const n = cfg.count;
+      const n = cfg.count, plan = cfg.plan;
+      // Written into a shell line, so held to a plain relative path (checked whenever present).
+      if (plan !== undefined && (typeof plan !== 'string' || !PLAN_FILE.test(plan) || plan.split('/').includes('..'))) {
+        throw new Error(`app.config.json: ${where}.plan must be a relative path like tools/plan.mjs (letters, digits, _ . / - only; no "..")`);
+      }
       if (!cfg.enabled && n === undefined) return { enabled: false, values: {} };
       // 16 leaves room under the 20 jobs a free plan runs at once.
       if (!Number.isInteger(n) || n < 2 || n > 16) throw new Error(`app.config.json: ${where}.count is required when enabled and must be a whole number from 2 to 16`);
+      if (cfg.enabled && plan !== undefined) return { enabled: true, fragment: 'test-shards-planned.yml', values: { COUNT: String(n), PLAN: plan } };
       return cfg.enabled ? { enabled: true, values: { COUNT: String(n), SHARDS: Array.from({ length: n }, (_, i) => i + 1).join(', ') } } : { enabled: false, values: {} };
     },
     // The shards run the suite in place of the test job, and whatever waited for that job waits for both.
@@ -318,8 +325,8 @@ function optionalJobs(app) {
   const jobs = [];
   for (const [key, job] of Object.entries(OPTIONAL_JOBS)) {
     if (app.ci[key] === undefined) continue;
-    const { enabled, values } = job.validate(app.ci[key]);
-    if (enabled) jobs.push({ job, values });
+    const { enabled, values, fragment = job.fragment } = job.validate(app.ci[key]);
+    if (enabled) jobs.push({ job, values, fragment });
   }
   return jobs;
 }
@@ -334,8 +341,8 @@ export function renderAppWorkflow(app, p) {
   const lines = tpl.split('\n').flatMap((l, i) => (l.startsWith(OPTIONAL_JOBS_MARKER) ? [i] : []));
   if (lines.length !== 1) throw new Error(`template ${APP_WORKFLOW} must contain the ${OPTIONAL_JOBS_MARKER} marker line exactly once, found ${lines.length}`);
   const jobsText = optionalJobs(app)
-    .map(({ job, values }) => {
-      let t = readFileSync(join(ROOT, 'template-ci', job.fragment), 'utf8');
+    .map(({ values, fragment }) => {
+      let t = readFileSync(join(ROOT, 'template-ci', fragment), 'utf8');
       for (const [k, v] of Object.entries(values)) t = t.split(`__${k}__`).join(v);
       return `${t}\n`;
     })
